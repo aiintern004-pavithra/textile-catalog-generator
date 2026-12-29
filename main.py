@@ -1,4 +1,4 @@
-﻿import json
+import json
 import os
 import time
 import uuid
@@ -41,7 +41,10 @@ DEFAULT_CFG = 7.0
 DEFAULT_SAMPLER = "dpmpp_2m"
 DEFAULT_SCHEDULER = "karras"
 
+REFERENCE_DENOISE = 0.75
+
 GENERATION_TIMEOUT = 600
+MAX_BODY_BYTES = 30 * 1024 * 1024
 
 generation_lock = threading.Lock()
 
@@ -59,8 +62,13 @@ duplicate person, multiple people, watermark, logo,
 text, illustration, cartoon, anime, painting, 3d render,
 plastic skin, unnatural skin, oversaturated,
 incorrect garment, incorrect embroidery, messy background,
-adult model, mature appearance, heavy makeup,
-revealing clothing, unnatural pose
+unwanted makeup,
+revealing clothing, unnatural pose,
+cropped face, face outside frame, hidden face,
+covered face, blurry face, poorly defined eyes,
+asymmetrical eyes, distorted mouth, distorted nose,
+deformed facial features, unnatural facial proportions,
+extreme head tilt, face in shadow
 """
 
 
@@ -112,24 +120,187 @@ def image_to_base64(image_bytes, mime_type="image/png"):
 # OLLAMA TEXT GENERATION
 # ============================================================
 
-def generate_ollama_text(prompt):
+def generate_ollama_text(prompt, json_mode=False):
     payload = {
         "model": OLLAMA_MODEL,
         "prompt": prompt,
         "stream": False,
         "options": {
             "temperature": 0.5,
-            "num_predict": 500
+            "num_predict": 1500 if json_mode else 500
         }
     }
+
+    # Ask Ollama to return a JSON object for catalog generation.
+    if json_mode:
+        payload["format"] = "json"
+        payload["options"]["temperature"] = 0.2
+
+    print("\nGENERATING CATALOG TEXT")
+    print("JSON mode:", json_mode)
 
     result = request_json(
         f"{OLLAMA_URL}/api/generate",
         payload,
-        timeout=180
+        timeout=300
     )
 
-    return result.get("response", "").strip()
+    text = result.get("response", "").strip()
+
+    if not text:
+        raise RuntimeError("Ollama returned an empty response.")
+
+    if json_mode:
+        try:
+            catalog = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                "Ollama returned incomplete catalog JSON. "
+                "Try generating the catalog again."
+            ) from exc
+
+        if not isinstance(catalog, dict):
+            raise RuntimeError("Ollama did not return a catalog object.")
+
+        if not catalog.get("title") or not catalog.get("description"):
+            raise RuntimeError(
+                "Ollama returned a catalog without a title or description."
+            )
+
+        print("CATALOG JSON RECEIVED SUCCESSFULLY")
+
+    return text
+
+
+# ============================================================
+# REFERENCE IMAGE DECODING
+# ============================================================
+
+def decode_reference_image(body):
+    image_value = (
+        body.get("reference_image")
+        or body.get("image")
+        or ""
+    )
+
+    if not image_value:
+        return None, None
+
+    if not isinstance(image_value, str):
+        raise ValueError(
+            "Reference image must be a base64 string."
+        )
+
+    mime_type = "image/png"
+
+    if image_value.startswith("data:"):
+        if "," not in image_value:
+            raise ValueError(
+                "Invalid reference image data URL."
+            )
+
+        header, image_value = image_value.split(",", 1)
+
+        if ";base64" not in header:
+            raise ValueError(
+                "Reference image must be base64 encoded."
+            )
+
+        mime_type = header[5:].split(";")[0].lower()
+
+    if mime_type not in (
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+        "image/webp"
+    ):
+        raise ValueError(
+            "Unsupported reference image format."
+        )
+
+    try:
+        image_bytes = base64.b64decode(
+            image_value,
+            validate=True
+        )
+    except Exception as exc:
+        raise ValueError(
+            "Invalid reference image base64 data."
+        ) from exc
+
+    if not image_bytes:
+        raise ValueError("Reference image is empty.")
+
+    if len(image_bytes) > 20 * 1024 * 1024:
+        raise ValueError(
+            "Reference image exceeds 20 MB."
+        )
+
+    return image_bytes, mime_type
+
+
+# ============================================================
+# COMFYUI REFERENCE IMAGE UPLOAD
+# ============================================================
+
+def comfyui_upload_image(image_bytes, mime_type):
+    subtype = mime_type.split("/")[-1].lower()
+
+    extension = {
+        "jpeg": "jpg",
+        "jpg": "jpg",
+        "png": "png",
+        "webp": "webp"
+    }.get(subtype, "png")
+
+    filename = (
+        f"catalog_reference_{uuid.uuid4().hex}.{extension}"
+    )
+
+    boundary = "----ComfyUI" + uuid.uuid4().hex
+
+    body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="image"; '
+        f'filename="{filename}"\r\n'
+        f"Content-Type: {mime_type}\r\n"
+        f"\r\n"
+    ).encode("utf-8")
+
+    body += image_bytes
+
+    body += (
+        f"\r\n--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="overwrite"\r\n'
+        f"\r\ntrue\r\n"
+        f"--{boundary}--\r\n"
+    ).encode("utf-8")
+
+    request = Request(
+        COMFYUI_URL + "/upload/image",
+        data=body,
+        headers={
+            "Content-Type": (
+                f"multipart/form-data; boundary={boundary}"
+            )
+        },
+        method="POST"
+    )
+
+    with urlopen(request, timeout=60) as response:
+        result = json.loads(
+            response.read().decode("utf-8")
+        )
+
+    if not result.get("name"):
+        raise RuntimeError(
+            "ComfyUI image upload failed: "
+            + json.dumps(result)
+        )
+
+    print("REFERENCE IMAGE UPLOADED:", result["name"])
+
+    return result["name"]
 
 
 # ============================================================
@@ -146,15 +317,23 @@ def build_image_prompt(product_prompt):
 Photorealistic professional textile fashion catalog photograph,
 full body fashion photography, head to toe composition,
 single model, entire garment visible,
+clear sharp facial features, detailed eyes,
 natural facial features, natural skin texture,
 realistic fabric texture, accurate garment construction,
 detailed embroidery, natural fabric folds,
-sharp focus, soft professional studio lighting,
+sharp focus on face and garment,
+soft professional studio lighting,
+even lighting on the face,
 elegant neutral studio background,
 premium commercial clothing advertisement,
 high quality ecommerce product photography,
 natural confident standing pose,
-balanced composition, realistic proportions.
+balanced composition, realistic proportions,
+model looking towards the camera,
+entire head and hair inside the frame,
+comfortable space above the head,
+both feet visible,
+camera at a suitable distance for full body photography.
 """
 
     return f"""
@@ -264,6 +443,107 @@ def create_workflow(
 
 
 # ============================================================
+# COMFYUI REFERENCE IMAGE WORKFLOW
+# ============================================================
+
+def create_reference_workflow(
+    prompt,
+    negative_prompt,
+    reference_filename,
+    width,
+    height,
+    steps,
+    cfg,
+    seed,
+    denoise=REFERENCE_DENOISE
+):
+    workflow = {
+        "1": {
+            "class_type": "CheckpointLoaderSimple",
+            "inputs": {
+                "ckpt_name": CHECKPOINT
+            }
+        },
+
+        "2": {
+            "class_type": "LoadImage",
+            "inputs": {
+                "image": reference_filename
+            }
+        },
+
+        "3": {
+            "class_type": "ImageScale",
+            "inputs": {
+                "image": ["2", 0],
+                "upscale_method": "lanczos",
+                "width": width,
+                "height": height,
+                "crop": "disabled"
+            }
+        },
+
+        "4": {
+            "class_type": "VAEEncode",
+            "inputs": {
+                "pixels": ["3", 0],
+                "vae": ["1", 2]
+            }
+        },
+
+        "5": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {
+                "text": prompt,
+                "clip": ["1", 1]
+            }
+        },
+
+        "6": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {
+                "text": negative_prompt,
+                "clip": ["1", 1]
+            }
+        },
+
+        "7": {
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": seed,
+                "steps": steps,
+                "cfg": cfg,
+                "sampler_name": DEFAULT_SAMPLER,
+                "scheduler": DEFAULT_SCHEDULER,
+                "denoise": denoise,
+                "model": ["1", 0],
+                "positive": ["5", 0],
+                "negative": ["6", 0],
+                "latent_image": ["4", 0]
+            }
+        },
+
+        "8": {
+            "class_type": "VAEDecode",
+            "inputs": {
+                "samples": ["7", 0],
+                "vae": ["1", 2]
+            }
+        },
+
+        "9": {
+            "class_type": "SaveImage",
+            "inputs": {
+                "filename_prefix": "textile_reference_catalog",
+                "images": ["8", 0]
+            }
+        }
+    }
+
+    return workflow
+
+
+# ============================================================
 # COMFYUI IMAGE GENERATION
 # ============================================================
 
@@ -273,7 +553,8 @@ def generate_comfy_image(
     height=DEFAULT_HEIGHT,
     negative_prompt="",
     steps=DEFAULT_STEPS,
-    cfg=DEFAULT_CFG
+    cfg=DEFAULT_CFG,
+    reference_image=None
 ):
     seed = int(uuid.uuid4().int % (2**32))
 
@@ -289,19 +570,69 @@ def generate_comfy_image(
     final_prompt = build_image_prompt(prompt)
     final_negative = build_negative_prompt(negative_prompt)
 
-    workflow = create_workflow(
-        prompt=final_prompt,
-        negative_prompt=final_negative,
-        width=width,
-        height=height,
-        steps=steps,
-        cfg=cfg,
-        seed=seed
-    )
+    # ----------------------------------------
+    # REFERENCE IMAGE + PROMPT
+    # ----------------------------------------
+
+    if reference_image:
+        reference_bytes, reference_mime = decode_reference_image({
+            "reference_image": reference_image
+        })
+
+        reference_filename = comfyui_upload_image(
+            reference_bytes,
+            reference_mime
+        )
+
+        final_prompt = f"""
+{final_prompt}
+
+REFERENCE GARMENT:
+Use the uploaded saree image as the garment reference.
+A single fashion model wearing the referenced saree.
+Preserve the saree fabric, original color, border,
+embroidery, patterns and pallu design as closely as possible.
+The model is wearing the saree in a traditional draped style.
+The saree is the main product being advertised.
+Keep the model's face clearly visible.
+Full body composition with the entire head inside the frame.
+""".strip()
+
+        workflow = create_reference_workflow(
+            prompt=final_prompt,
+            negative_prompt=final_negative,
+            reference_filename=reference_filename,
+            width=width,
+            height=height,
+            steps=steps,
+            cfg=cfg,
+            seed=seed,
+            denoise=REFERENCE_DENOISE
+        )
+
+        generation_mode = "reference_and_prompt"
+
+    # ----------------------------------------
+    # PROMPT ONLY
+    # ----------------------------------------
+
+    else:
+        workflow = create_workflow(
+            prompt=final_prompt,
+            negative_prompt=final_negative,
+            width=width,
+            height=height,
+            steps=steps,
+            cfg=cfg,
+            seed=seed
+        )
+
+        generation_mode = "prompt_only"
 
     print("\n========================================")
     print("GENERATING TEXTILE CATALOG IMAGE")
     print("========================================")
+    print("Mode:", generation_mode)
     print("Width:", width)
     print("Height:", height)
     print("Steps:", steps)
@@ -379,13 +710,17 @@ def generate_comfy_image(
 
                     print("Image saved:", output_path)
 
+                    # Return the generated image itself to the website.
+                    image_data = image_to_base64(image_bytes)
+
                     return {
                         "success": True,
-                        "image": image_to_base64(image_bytes),
-                        "image_url": image_to_base64(image_bytes),
+                        "image": image_data,
+                        "image_url": image_data,
                         "filename": filename,
                         "seed": seed,
-                        "prompt": final_prompt
+                        "prompt": final_prompt,
+                        "generation_mode": generation_mode
                     }
 
         time.sleep(2)
@@ -473,9 +808,19 @@ class CatalogHandler(SimpleHTTPRequestHandler):
         if length == 0:
             return {}
 
+        if length > MAX_BODY_BYTES:
+            raise ValueError("Request is too large.")
+
         body = self.rfile.read(length)
 
-        return json.loads(body.decode("utf-8"))
+        data = json.loads(body.decode("utf-8"))
+
+        if not isinstance(data, dict):
+            raise ValueError(
+                "Request body must be a JSON object."
+            )
+
+        return data
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -515,7 +860,13 @@ class CatalogHandler(SimpleHTTPRequestHandler):
                         "Prompt is required."
                     )
 
-                text = generate_ollama_text(prompt)
+                # Forward the website's JSON mode setting to Ollama.
+                json_mode = data.get("json_mode", False) is True
+
+                text = generate_ollama_text(
+                    prompt,
+                    json_mode=json_mode
+                )
 
                 self.send_json({
                     "success": True,
@@ -557,6 +908,13 @@ class CatalogHandler(SimpleHTTPRequestHandler):
                     "cfg", DEFAULT_CFG
                 )
 
+                # Accept an optional reference image.
+                reference_image = (
+                    data.get("reference_image")
+                    or data.get("image")
+                    or None
+                )
+
                 with generation_lock:
 
                     result = generate_comfy_image(
@@ -565,7 +923,8 @@ class CatalogHandler(SimpleHTTPRequestHandler):
                         height=height,
                         negative_prompt=negative_prompt,
                         steps=steps,
-                        cfg=cfg
+                        cfg=cfg,
+                        reference_image=reference_image
                     )
 
                 self.send_json(result)
