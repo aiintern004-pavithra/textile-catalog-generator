@@ -1,0 +1,568 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Textile AI Catalog Studio | Authentication</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background:
+        radial-gradient(circle at top left, #4b365c, transparent 40%),
+        linear-gradient(135deg, #0c1425, #1b2940, #111827);
+    color: white;
+}
+
+.container {
+    width: 100%;
+    max-width: 450px;
+    background: rgba(25, 37, 56, 0.97);
+    padding: 38px;
+    border: 1px solid #34445c;
+    border-radius: 20px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.4);
+}
+
+.logo {
+    text-align: center;
+    font-size: 42px;
+    margin-bottom: 12px;
+}
+
+h1 {
+    text-align: center;
+    font-size: 25px;
+    margin-bottom: 10px;
+}
+
+.subtitle {
+    text-align: center;
+    font-size: 14px;
+    color: #aab8ca;
+    line-height: 1.6;
+    margin-bottom: 27px;
+}
+
+input {
+    width: 100%;
+    padding: 15px;
+    margin-bottom: 15px;
+    background: #101b2c;
+    border: 1px solid #3b4b63;
+    border-radius: 9px;
+    outline: none;
+    color: white;
+    font-size: 14px;
+}
+
+input:focus {
+    border-color: #d6a85c;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    margin-bottom: 13px;
+    border: none;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #d6a85c, #f0c77f);
+    color: #172033;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover {
+    filter: brightness(1.08);
+}
+
+button:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+.google {
+    background: white;
+    color: #222;
+}
+
+.google:hover {
+    background: #eeeeee;
+}
+
+.divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #8290a5;
+    font-size: 12px;
+    margin: 12px 0 18px;
+}
+
+.divider::before,
+.divider::after {
+    content: "";
+    height: 1px;
+    background: #394960;
+    flex: 1;
+}
+
+.switch {
+    text-align: center;
+    color: #aab8ca;
+    font-size: 14px;
+    margin-top: 12px;
+}
+
+.switch span {
+    color: #e9bd73;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.message {
+    min-height: 20px;
+    text-align: center;
+    color: #f0c77f;
+    font-size: 13px;
+    margin: 8px 0;
+    line-height: 1.5;
+}
+
+.hidden {
+    display: none;
+}
+
+.footer {
+    text-align: center;
+    color: #728096;
+    font-size: 11px;
+    margin-top: 25px;
+}
+
+@media(max-width:480px) {
+    .container {
+        padding: 26px 20px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="logo">🥻</div>
+
+    <!-- SIGN UP / SIGN IN -->
+
+    <section id="authPage">
+
+        <h1>Textile AI Catalog Studio</h1>
+
+        <p class="subtitle">
+            Your intelligent textile catalog creation platform.
+            Sign in or create an account to continue.
+        </p>
+
+        <!-- SIGN UP -->
+
+        <div id="signupForm">
+
+            <input id="newUsername"
+                   placeholder="Create Username"
+                   autocomplete="username">
+
+            <input id="newEmail"
+                   type="email"
+                   placeholder="Email Address"
+                   autocomplete="email">
+
+            <input id="newPassword"
+                   type="password"
+                   placeholder="Create Password"
+                   autocomplete="new-password">
+
+            <input id="confirmPassword"
+                   type="password"
+                   placeholder="Confirm Password"
+                   autocomplete="new-password">
+
+            <button onclick="signup()" id="signupButton">
+                Create Account
+            </button>
+
+            <div class="divider">OR</div>
+
+            <button class="google" onclick="googleLogin()">
+                Continue with Google
+            </button>
+
+            <p class="switch">
+                Already registered?
+                <span onclick="showSignin()">Sign In</span>
+            </p>
+
+        </div>
+
+        <!-- EMAIL SIGN IN -->
+
+        <div id="signinForm" class="hidden">
+
+            <input id="signinEmail"
+                   type="email"
+                   placeholder="Email Address"
+                   autocomplete="email">
+
+            <input id="signinPassword"
+                   type="password"
+                   placeholder="Password"
+                   autocomplete="current-password">
+
+            <button onclick="signin()" id="signinButton">
+                Sign In
+            </button>
+
+            <div class="divider">OR</div>
+
+            <button class="google" onclick="googleLogin()">
+                Continue with Google
+            </button>
+
+            <p class="switch">
+                New user?
+                <span onclick="showSignup()">Create Account</span>
+            </p>
+
+        </div>
+
+    </section>
+
+    <!-- USERNAME LOGIN -->
+
+    <section id="loginPage" class="hidden">
+
+        <h1>Welcome Back!</h1>
+
+        <p class="subtitle">
+            Enter your registered username and password
+            to access your catalog studio.
+        </p>
+
+        <input id="loginUsername"
+               placeholder="Username"
+               autocomplete="username">
+
+        <input id="loginPassword"
+               type="password"
+               placeholder="Password"
+               autocomplete="current-password">
+
+        <button onclick="usernameLogin()" id="loginButton">
+            Login to Catalog Studio
+        </button>
+
+        <p class="switch">
+            <span onclick="logoutToAuth()">Back to Sign In</span>
+        </p>
+
+    </section>
+
+    <div id="message" class="message"></div>
+
+    <div class="footer">
+        Textile AI Catalog Studio © 2026
+    </div>
+
+</div>
+
+<script>
+
+// ==========================================================
+// CONFIGURATION
+// ==========================================================
+
+const AUTH_API = "http://127.0.0.1:8003/auth";
+
+const CATALOG_URL =
+    "http://127.0.0.1:5500/frontend/index.html";
+
+const $ = id => document.getElementById(id);
+
+
+// ==========================================================
+// PAGE SWITCHING
+// ==========================================================
+
+function showSignup() {
+    $("signupForm").classList.remove("hidden");
+    $("signinForm").classList.add("hidden");
+    clearMessage();
+}
+
+function showSignin() {
+    $("signinForm").classList.remove("hidden");
+    $("signupForm").classList.add("hidden");
+    clearMessage();
+}
+
+function showLoginPage() {
+    $("authPage").classList.add("hidden");
+    $("loginPage").classList.remove("hidden");
+    clearMessage();
+}
+
+function logoutToAuth() {
+    $("loginPage").classList.add("hidden");
+    $("authPage").classList.remove("hidden");
+    showSignin();
+}
+
+function showMessage(text) {
+    $("message").textContent = text;
+}
+
+function clearMessage() {
+    showMessage("");
+}
+
+
+// ==========================================================
+// API REQUEST
+// ==========================================================
+
+async function apiRequest(endpoint, payload = null) {
+
+    const options = {
+        method: payload ? "POST" : "GET",
+        credentials: "include",
+        headers: {}
+    };
+
+    if (payload) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(payload);
+    }
+
+    const response = await fetch(
+        AUTH_API + endpoint,
+        options
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.error || "Request failed.");
+    }
+
+    return data;
+}
+
+
+// ==========================================================
+// SIGN UP
+// ==========================================================
+
+async function signup() {
+
+    const username = $("newUsername").value.trim();
+    const email = $("newEmail").value.trim();
+    const password = $("newPassword").value;
+    const confirm = $("confirmPassword").value;
+
+    if (!username || !email || !password || !confirm) {
+        showMessage("Please fill in all fields.");
+        return;
+    }
+
+    if (password !== confirm) {
+        showMessage("Passwords do not match.");
+        return;
+    }
+
+    if (password.length < 8) {
+        showMessage("Password must contain at least 8 characters.");
+        return;
+    }
+
+    const button = $("signupButton");
+    button.disabled = true;
+    button.textContent = "Creating Account...";
+
+    try {
+
+        const result = await apiRequest("/signup", {
+            username,
+            email,
+            password
+        });
+
+        showMessage(result.message);
+
+        $("loginUsername").value = username;
+
+        setTimeout(showLoginPage, 800);
+
+    } catch (error) {
+
+        showMessage(error.message);
+
+    } finally {
+
+        button.disabled = false;
+        button.textContent = "Create Account";
+
+    }
+}
+
+
+// ==========================================================
+// EMAIL SIGN IN
+// ==========================================================
+
+async function signin() {
+
+    const email = $("signinEmail").value.trim();
+    const password = $("signinPassword").value;
+
+    if (!email || !password) {
+        showMessage("Enter your email and password.");
+        return;
+    }
+
+    const button = $("signinButton");
+    button.disabled = true;
+    button.textContent = "Verifying...";
+
+    try {
+
+        const result = await apiRequest("/signin", {
+            email,
+            password
+        });
+
+        showMessage(result.message);
+
+        setTimeout(showLoginPage, 800);
+
+    } catch (error) {
+
+        showMessage(error.message);
+
+    } finally {
+
+        button.disabled = false;
+        button.textContent = "Sign In";
+
+    }
+}
+
+
+// ==========================================================
+// USERNAME LOGIN
+// ==========================================================
+
+async function usernameLogin() {
+
+    const username = $("loginUsername").value.trim();
+    const password = $("loginPassword").value;
+
+    if (!username || !password) {
+        showMessage("Enter your username and password.");
+        return;
+    }
+
+    const button = $("loginButton");
+    button.disabled = true;
+    button.textContent = "Checking Login...";
+
+    try {
+
+        const result = await apiRequest("/login", {
+            username,
+            password
+        });
+
+        showMessage("Login successful. Opening your catalog...");
+
+        window.location.replace(CATALOG_URL);
+
+    } catch (error) {
+
+        showMessage(error.message);
+
+    } finally {
+
+        button.disabled = false;
+        button.textContent = "Login to Catalog Studio";
+
+    }
+}
+
+
+// ==========================================================
+// GOOGLE SIGN IN
+// ==========================================================
+
+function googleLogin() {
+
+    window.location.href =
+        "http://127.0.0.1:8003/auth/google";
+
+}
+
+
+// ==========================================================
+// GOOGLE CALLBACK
+// ==========================================================
+
+const params = new URLSearchParams(window.location.search);
+
+if (params.get("google") === "success") {
+
+    const username = params.get("username");
+
+    if (username) {
+        $("loginUsername").value = username;
+    }
+
+    showLoginPage();
+
+    showMessage(
+        "Google account verified. Set a local password before username login."
+    );
+
+} else if (params.get("google") === "not_configured") {
+
+    showMessage("Google OAuth is not configured yet.");
+
+} else if (params.get("google")) {
+
+    showMessage("Google authentication failed. Please try again.");
+
+}
+
+
+// ==========================================================
+// INITIAL PAGE
+// ==========================================================
+
+showSignup();
+
+</script>
+
+</body>
+</html>
