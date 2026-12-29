@@ -1,3 +1,4 @@
+
 import os
 import json
 import time
@@ -703,6 +704,53 @@ def generate_local_reference_image(prompt, body):
 
 
 # ============================================================
+# CATALOG IMAGE PROMPT ENHANCEMENT
+# ============================================================
+
+def build_catalog_image_prompt(prompt, has_reference):
+    website_prompt = str(prompt).strip()
+
+    if not has_reference:
+        return (
+            "Professional, photorealistic textile fashion catalog "
+            "photograph. Show one model wearing the requested outfit. "
+            "Keep the entire garment visible, with natural fabric "
+            "folds, realistic lighting and a clear face.\n\n"
+            "Website product details:\n"
+            + website_prompt
+        )
+
+    return (
+        "Create a professional, photorealistic textile catalog "
+        "photograph of one model wearing the garment shown in the "
+        "uploaded reference image.\n\n"
+
+        "REFERENCE GARMENT:\n"
+        "Use the uploaded image as the primary reference for the "
+        "garment's colour, fabric, border, embroidery, motifs, "
+        "texture and overall design. Preserve these details as "
+        "closely as possible. Do not replace the garment with a "
+        "different outfit.\n\n"
+
+        "MODEL AND PRESENTATION:\n"
+        "Show the model wearing the garment naturally. Follow the "
+        "model type, age and outfit category specified in the "
+        "website details. For a saree, show a clearly recognizable "
+        "saree drape with the pallu and border visible. Show the "
+        "full outfit from head to toe, with a clear face, natural "
+        "hands and realistic fabric folds.\n\n"
+
+        "PHOTOGRAPHY:\n"
+        "Use professional ecommerce fashion photography, balanced "
+        "lighting and the background and camera view requested "
+        "in the website details. Keep the garment as the focus.\n\n"
+
+        "WEBSITE PRODUCT DETAILS:\n"
+        + website_prompt
+    )
+
+
+# ============================================================
 # LOCAL BACKEND PROXY
 # ============================================================
 
@@ -859,6 +907,16 @@ class HybridHandler(BaseHTTPRequestHandler):
 
                 if not prompt:
                     raise ValueError("Image prompt is required.")
+
+                has_reference = bool(
+                    body.get("reference_image") or body.get("image")
+                )
+
+                prompt = build_catalog_image_prompt(
+                    prompt, has_reference
+                )
+
+                body["prompt"] = prompt
 
                 if mode == "openai":
                     result = call_openai_image_api(prompt, body)
