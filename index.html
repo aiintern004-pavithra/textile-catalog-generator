@@ -1,4 +1,3 @@
-﻿
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -182,6 +181,21 @@ textarea{resize:vertical;line-height:1.6}
 .image-result{
     margin-top:16px;padding:14px;background:var(--input);
     border:1px solid var(--border);border-radius:14px;
+}
+.image-result h3{
+    color:var(--success);
+    font-size:18px;
+    margin-bottom:12px;
+}
+.image-result img{
+    width:auto;
+    max-width:100%;
+    max-height:750px;
+    height:auto;
+    object-fit:contain;
+    display:block;
+    margin:12px auto;
+    border-radius:12px;
 }
 .image-error{
     color:var(--danger);background:var(--input);
@@ -467,6 +481,38 @@ textarea{resize:vertical;line-height:1.6}
     <div class="panel-title">AI Model Settings</div>
 
     <div class="form-grid">
+
+        <div class="field">
+            <label for="modelType">Fashion Model Type</label>
+            <select id="modelType">
+                <option value="auto">Automatic</option>
+                <option value="girl">Girl</option>
+                <option value="boy">Boy</option>
+                <option value="woman">Adult Woman</option>
+                <option value="man">Adult Man</option>
+            </select>
+        </div>
+
+        <div class="field">
+            <label for="modelAge">Model Age</label>
+            <select id="modelAge">
+                <option value="auto">Automatic</option>
+                <option value="5">5 years</option>
+                <option value="8">8 years</option>
+                <option value="10">10 years</option>
+                <option value="12">12 years</option>
+                <option value="15">15 years</option>
+                <option value="18">18 years</option>
+                <option value="20">20 years</option>
+                <option value="25">25 years</option>
+                <option value="30">30 years</option>
+                <option value="35">35 years</option>
+                <option value="40">40 years</option>
+                <option value="45">45 years</option>
+                <option value="50">50 years</option>
+                <option value="60">60 years</option>
+            </select>
+        </div>
 
         <div class="field">
             <label for="aiMode">AI Mode</label>
@@ -788,6 +834,12 @@ function comfyImageURL(item) {
     return COMFYUI_URL + "/view?" + params.toString();
 }
 
+/*
+   IMPORTANT:
+   Read the generated image from the backend response first.
+   Do not use the uploaded reference image as the result.
+*/
+
 function extractImage(data, depth = 0) {
     if (!data || depth > 6) return null;
 
@@ -805,9 +857,10 @@ function extractImage(data, depth = 0) {
 
     if (typeof data !== "object") return null;
 
-    if (data.filename) {
-        return comfyImageURL(data);
-    }
+    /*
+       Both the OpenAI and local backend return
+       generated images through the image field.
+    */
 
     const fields = [
         "image",
@@ -817,14 +870,14 @@ function extractImage(data, depth = 0) {
         "base64",
         "b64_json",
         "png",
-        "url",
+        "generated_image",
+        "images",
         "output",
         "outputs",
         "result",
         "results",
         "data",
-        "images",
-        "generated_image"
+        "url"
     ];
 
     for (const field of fields) {
@@ -832,6 +885,16 @@ function extractImage(data, depth = 0) {
             const result = extractImage(data[field], depth + 1);
             if (result) return result;
         }
+    }
+
+    /*
+       ComfyUI fallback:
+       Only use the generated output filename.
+       Never use a reference image filename.
+    */
+
+    if (data.filename && data.type === "output") {
+        return comfyImageURL(data);
     }
 
     return null;
@@ -851,6 +914,12 @@ function verifyImage(imageURL) {
 
         img.onload = () => {
             clearTimeout(timeout);
+
+            if (!img.naturalWidth || !img.naturalHeight) {
+                reject(new Error("Generated image has invalid dimensions."));
+                return;
+            }
+
             resolve(imageURL);
         };
 
@@ -885,12 +954,21 @@ async function generateImage(prompt) {
         );
     }
 
-    const payload = {
-        mode,
-        prompt,
-        width: Number($("imageWidth").value),
-        height: Number($("imageHeight").value)
-    };
+   const payload = {
+    mode,
+    prompt,
+    width: Number($("imageWidth").value),
+    height: Number($("imageHeight").value),
+
+    modelType: $("modelType").value,
+    modelAge: $("modelAge").value,
+
+    model_type: $("modelType").value,
+    model_age: $("modelAge").value,
+
+    category: $("category").value,
+    product_name: $("productName").value.trim()
+};
 
     if (referenceImageData) {
         payload.reference_image = referenceImageData;
@@ -916,7 +994,17 @@ async function generateImage(prompt) {
 
     const data = await readResponse(response);
 
-    console.log("Image backend response:", data);
+    /*
+       Do not print the entire base64 image to the console.
+       Only print useful generation information.
+    */
+
+    console.log("Image generation completed:", {
+        success: data.success,
+        provider: data.provider || mode,
+        filename: data.filename || "",
+        model: data.model || ""
+    });
 
     const image = extractImage(data);
 
@@ -927,6 +1015,11 @@ async function generateImage(prompt) {
             ". Check the hybrid backend terminal."
         );
     }
+
+    /*
+       Verify the actual generated image and return it
+       directly to the website's catalog result.
+    */
 
     return await verifyImage(image);
 }
@@ -1005,6 +1098,8 @@ function getProductDetails() {
         camera: $("view").value,
         language: $("language").value,
         details: $("details").value.trim(),
+        modelType: $("modelType").value,
+        modelAge: $("modelAge").value,
         request: $("prompt").value.trim(),
         referenceImageUploaded: Boolean(referenceImageData)
     };
@@ -1024,6 +1119,8 @@ function buildProductPrompt(p) {
         "BACKGROUND: " + p.background,
         "CAMERA VIEW: " + p.camera,
         "LANGUAGE: " + p.language,
+        "MODEL TYPE: " + p.modelType,
+        "MODEL AGE: " + p.modelAge,
         "DETAILS: " + (p.details || "None supplied"),
         "",
         "Generate professional marketing content and a photorealistic catalog image.",
@@ -1055,9 +1152,76 @@ function validateProduct() {
 ========================================= */
 
 function buildImagePrompt(aiPrompt, p) {
-    return `
-${aiPrompt}
+    const productOnly = ["Fabrics", "Home Textiles"].includes(p.category);
 
+    let modelType = p.modelType || "auto";
+    let modelAge = p.modelAge || "auto";
+
+    if (modelType === "auto") {
+        if (p.category === "Kidswear") modelType = "girl";
+        else if (p.category === "Menswear") modelType = "man";
+        else modelType = "woman";
+    }
+
+    const child = modelType === "girl" || modelType === "boy";
+
+    if (modelAge === "auto") {
+        modelAge = child ? "10" : "25";
+    }
+
+    const age = Number(modelAge);
+
+    if (!productOnly) {
+        if (p.category === "Kidswear" && !child) {
+            throw new Error(
+                "For Kidswear, select Girl, Boy, or Automatic."
+            );
+        }
+
+        if (!Number.isFinite(age) ||
+            (child && (age < 1 || age >= 18)) ||
+            (!child && age < 18)) {
+            throw new Error(
+                child
+                    ? "Select an age under 18, or set Model Age to Automatic."
+                    : "Select an age of 18 or older, or set Model Age to Automatic."
+            );
+        }
+    }
+
+    const descriptions = {
+        girl: "Indian girl child model",
+        boy: "Indian boy child model",
+        woman: "adult Indian woman fashion model",
+        man: "adult Indian man fashion model"
+    };
+
+    let garment =
+        "Wear the complete specified outfit with a realistic fit.";
+
+    if (p.category === "Sarees") {
+        garment =
+            "Wear the saree properly draped with a blouse, visible " +
+            "pleats, pallu and original border.";
+    } else if (p.category === "Kidswear") {
+        garment =
+            "Wear the complete age-appropriate children's outfit " +
+            "with a comfortable fit.";
+    } else if (p.category === "Wedding Collection") {
+        garment =
+            "Wear the specified traditional wedding outfit " +
+            "with its original embroidery and matching pieces.";
+    }
+
+    const subject = productOnly
+        ? "Professional product-only textile photography."
+        : `One ${descriptions[modelType]}, ${modelAge} years old,
+wearing the specified garment. Full body, head to toe, face clearly
+visible, natural standing pose, realistic age-appropriate proportions.
+${garment}`;
+
+    return `
+${subject}
 PRODUCT CATEGORY: ${p.category}
 PRODUCT NAME: ${p.name || "Not specified"}
 FABRIC: ${p.fabric || "Not specified"}
@@ -1067,20 +1231,15 @@ DETAILS: ${p.details || "None supplied"}
 STYLE: ${p.style}
 BACKGROUND: ${p.background}
 CAMERA VIEW: ${p.camera}
-
-Professional commercial textile catalog photography.
-Photorealistic fabric texture, natural fabric folds,
-sharp focus, professional studio lighting,
-accurate garment details, balanced composition,
-premium ecommerce photography.
-
 ${referenceImageData
-    ? "Use the uploaded garment photograph as the primary visual reference. Preserve its visible design, colour, border and pattern."
-    : "Follow the supplied written product description."}
-
-Avoid text, logos, watermarks, distorted body parts,
-unwanted garments and unrealistic patterns.
-`;
+    ? "Use the uploaded garment as the visual reference. Preserve its visible colour, embroidery, neckline, sleeves, border, pattern and fabric texture. Show it worn by the model when applicable, not as a flat garment photo."
+    : "Follow the written product description."}
+Professional photorealistic textile ecommerce photography,
+realistic fabric folds, sharp facial details, natural skin texture,
+soft studio lighting, premium retail photography.
+Additional instructions: ${aiPrompt || ""}
+No text, watermark or logo.
+`.trim();
 }
 
 /* =========================================
@@ -1134,17 +1293,58 @@ function loadHistory() {
     }
 }
 
+/*
+   IMAGE DISPLAY FIX:
+
+   Browser localStorage has limited capacity.
+
+   The generated image must remain visible even when
+   browser history storage is full.
+
+   First display the image, then attempt to save history.
+*/
+
 function saveHistory() {
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
     } catch (error) {
         console.warn("History storage error:", error);
 
-        alert(
-            "Browser storage is full. Your current catalog remains " +
-            "visible, but may not be saved after refresh. " +
-            "Download the image and clear old history."
-        );
+        /*
+           Preserve catalog text and remove embedded image
+           data only from the browser history copy.
+
+           The original generated image remains available
+           in the current website session.
+        */
+
+        try {
+            const historyWithoutImages = chats.map(chat => ({
+                ...chat,
+                messages: chat.messages.map(message => ({
+                    ...message,
+                    image: null
+                }))
+            }));
+
+            localStorage.setItem(
+                STORAGE_KEY,
+                JSON.stringify(historyWithoutImages)
+            );
+
+            console.warn(
+                "Catalog text saved. Generated images remain visible " +
+                "in the current session. Download images before refreshing."
+            );
+
+        } catch (storageError) {
+            console.warn("Unable to save catalog history:", storageError);
+        }
+
+        /*
+           Do not interrupt image display with an alert.
+           The backend already stores the generated image.
+        */
     }
 }
 
@@ -1310,33 +1510,72 @@ function render() {
 
         card.appendChild(content);
 
+        /*
+           =====================================
+           GENERATED IMAGE DISPLAY FIX
+           =====================================
+
+           Display the actual generated image
+           directly inside the website.
+
+           This works for:
+           1. OpenAI generated images
+           2. Local ComfyUI generated images
+        */
+
         if (message.image) {
             const result = document.createElement("div");
             result.className = "image-result";
 
             const title = document.createElement("h3");
-            title.textContent = "Generated Catalog Image";
+            title.textContent = "✓ Generated Catalog Image";
 
             const img = document.createElement("img");
+
             img.alt = "AI-generated textile catalog image";
-            img.src = message.image;
+
+            /*
+               Set the generated image directly
+               from the backend response.
+            */
+
+            img.style.display = "block";
+            img.style.maxWidth = "100%";
+            img.style.height = "auto";
+            img.style.objectFit = "contain";
+            img.style.margin = "12px auto";
+
+            img.onload = () => {
+                console.log("Generated image displayed successfully.");
+            };
 
             img.onerror = () => {
+                img.style.display = "none";
+
                 const error = document.createElement("div");
                 error.className = "image-error";
                 error.textContent =
                     "Image could not be loaded. Check the backend image URL.";
+
                 result.appendChild(error);
             };
 
             result.append(title, img);
             card.appendChild(result);
+
+            /*
+               Assign the image after creating
+               the result container.
+            */
+
+            img.src = message.image;
         }
 
         if (message.error) {
             const error = document.createElement("div");
             error.className = "image-error";
-            error.textContent = "Image generation failed:\n" + message.error;
+            error.textContent =
+                "Image generation failed:\n" + message.error;
             card.appendChild(error);
         }
 
@@ -1591,6 +1830,10 @@ async function generateCatalog(includeImage = true) {
 
         chat.messages.push(message);
 
+        /*
+           Display catalog text immediately.
+        */
+
         render();
 
         if (includeImage) {
@@ -1603,19 +1846,64 @@ async function generateCatalog(includeImage = true) {
                     product
                 );
 
-                message.image = await generateImage(imagePrompt);
+                /*
+                   =====================================
+                   MAIN GENERATED IMAGE DISPLAY FIX
+                   =====================================
+
+                   Wait for the actual generated image
+                   from OpenAI or ComfyUI.
+
+                   Assign it to the catalog message.
+
+                   Render immediately before saving
+                   browser history.
+                */
+
+                const generatedImage = await generateImage(imagePrompt);
+
+                if (!generatedImage) {
+                    throw new Error(
+                        "No generated image was received from the backend."
+                    );
+                }
+
+                message.image = generatedImage;
+                message.error = null;
 
                 message.content +=
                     "\n\nImage generation completed successfully.";
 
+                /*
+                   Display the generated image directly
+                   on the website.
+                */
+
+                render();
+
+                /*
+                   Scroll to the generated catalog result.
+                */
+
+                $("messages").scrollIntoView({
+                    behavior: "smooth",
+                    block: "start"
+                });
+
             } catch (error) {
                 console.error("Image generation failed:", error);
                 message.error = error.message;
+
+                render();
             }
         }
 
+        /*
+           Save history only after displaying
+           the generated image.
+        */
+
         saveHistory();
-        render();
 
         $("messages").scrollIntoView({
             behavior: "smooth",
@@ -1657,7 +1945,7 @@ document.querySelectorAll(".category-card").forEach(button => {
 [
     "category","productName","fabric","colour",
     "size","price","style","background",
-    "view","language","details"
+    "view","language","details","modelType","modelAge"
 ].forEach(id => {
     const control = $(id);
     const eventName = control.tagName === "SELECT"
@@ -1710,7 +1998,7 @@ $("newChat").onclick = () => {
     $("uploadPreview").style.display = "none";
 
     [
-        "category","style","background","view","language"
+        "category","style","background","view","language","modelType","modelAge"
     ].forEach(id => {
         $(id).selectedIndex = 0;
     });
